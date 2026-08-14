@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="_ds/classical-0ef32105-ed56-450c-a1f8-921d8ed1823c/styles.css">
+<script src="_ds/classical-0ef32105-ed56-450c-a1f8-921d8ed1823c/_ds_bundle.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;500;600;700&family=Heebo:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;padding:0;background:#fff;color:#20303d}
+:root{--font-heading:'Assistant','Heebo',system-ui,sans-serif;--font-body:'Assistant','Heebo',system-ui,sans-serif;
+--nv:#2f4256;--nv2:#263646;--lnk:#1a4f7a;--tl:#2f7a6f;--rd:#a4443a;--rdbg:#fbeeec;--nwbg:#eef4fa;--nwbd:#8fb3d4;--line:#e2e6ea;--mut:#75838e}
+*{box-sizing:border-box}
+a{color:var(--lnk);text-decoration:none}
+a:hover{text-decoration:underline}
+::-webkit-scrollbar{width:9px}
+::-webkit-scrollbar-thumb{background:#c9d2d9;border-radius:5px}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;appearance:none;margin:0}
+</style>
+</helmet>
+<div dir="rtl" style="font-family:var(--font-body);height:100vh;min-width:1200px;display:grid;grid-template-rows:auto 1fr auto;background:#fff">
+
+  <header style="background:var(--nv);color:#e9eef2;display:flex;align-items:center;gap:18px;padding:0 20px;height:58px">
+    <div style="display:flex;align-items:baseline;gap:8px;white-space:nowrap">
+      <span style="font-family:var(--font-heading);font-size:24px;font-weight:500">yad2</span>
+      <span style="font-size:11px;letter-spacing:.14em;color:#9db2c4">מעקב דירות</span>
+    </div>
+    <span style="width:1px;height:26px;background:rgba(255,255,255,.18)"></span>
+
+    <div style="display:flex;align-items:center;gap:10px">
+      <span style="font-size:10.5px;letter-spacing:.14em;color:#8ea3b6">יישוב</span>
+      <div style="display:flex;gap:6px">
+        <sc-for list="{{ cities }}" as="c" hint-placeholder-count="2">
+          <button style="{{ c.style }}" onClick="{{ c.onToggle }}">{{ c.label }}</button>
+        </sc-for>
+      </div>
+    </div>
+
+    <span style="width:1px;height:22px;background:rgba(255,255,255,.14)"></span>
+
+    <div style="display:flex;align-items:center;gap:10px">
+      <span style="font-size:10.5px;letter-spacing:.14em;color:#8ea3b6">מחיר</span>
+      <div style="display:flex;align-items:baseline;gap:8px">
+        <input type="number" step="10000" value="{{ minPrice }}" onChange="{{ onMin }}" style="{{ numStyle }}">
+        <span style="color:#6d8399;font-size:12px">—</span>
+        <input type="number" step="10000" value="{{ maxPrice }}" onChange="{{ onMax }}" style="{{ numStyle }}">
+        <span style="font-size:11.5px;color:#8ea3b6">₪</span>
+      </div>
+    </div>
+
+    <span style="width:1px;height:22px;background:rgba(255,255,255,.14)"></span>
+
+    <div style="display:flex;align-items:center;gap:10px">
+      <span style="font-size:10.5px;letter-spacing:.14em;color:#8ea3b6">חדרים</span>
+      <div style="display:flex;border:1px solid rgba(255,255,255,.22);border-radius:var(--radius-sm);overflow:hidden">
+        <sc-for list="{{ roomOpts }}" as="r" hint-placeholder-count="3">
+          <button style="{{ r.style }}" onClick="{{ r.onPick }}">{{ r.label }}</button>
+        </sc-for>
+      </div>
+    </div>
+
+    <span style="flex:1"></span>
+    <span style="font-size:11.5px;color:#8ea3b6;font-variant-numeric:tabular-nums;white-space:nowrap">{{ shownCount }} מתוך {{ totalCount }}</span>
+    <button style="cursor:pointer;font-family:var(--font-body);font-size:12.5px;height:30px;padding:0 15px;border-radius:var(--radius-sm);background:transparent;border:1px solid rgba(255,255,255,.34);color:#e9eef2" onClick="{{ onSync }}">סנכרן</button>
+  </header>
+
+  <div style="display:grid;grid-template-columns:540px 1fr;min-height:0">
+
+    <main style="order:2;min-height:0;background:#f7f8f9;border-inline-start:1px solid var(--line);display:flex;flex-direction:column">
+      <sc-if value="{{ hasSelection }}" hint-placeholder-val="{{ true }}">
+        <div style="flex:1;min-height:0;display:flex;flex-direction:column;padding:20px 24px 16px">
+          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:14px">
+            <div style="display:flex;align-items:baseline;gap:12px">
+              <h1 style="font-family:var(--font-heading);font-weight:500;font-size:27px;margin:0;color:#20303d">{{ sel.addr }}</h1>
+              <span style="font-size:13px;color:var(--mut)">{{ sel.city }}</span>
+            </div>
+            <div style="display:flex;align-items:baseline;gap:14px;font-variant-numeric:tabular-nums">
+              <span style="font-family:var(--font-heading);font-size:25px;color:#20303d">{{ sel.priceFmt }}</span>
+              <a href="{{ sel.href }}" target="_blank" rel="noreferrer" title="פתח את המודעה ב‑yad2" style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:var(--radius-sm);border:1px solid var(--nwbd);color:var(--lnk);background:#fff">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
+              </a>
+            </div>
+          </div>
+
+          <div style="position:relative;flex:1;min-height:0;background:#e6e9ec;border:1px solid var(--line);display:flex;align-items:center;justify-content:center">
+            <div style="text-align:center;color:#9aa7b1">
+              <div style="font-size:12px;letter-spacing:.16em">תמונת הדירה</div>
+              <div style="font-family:var(--font-heading);font-size:34px;font-variant-numeric:tabular-nums;margin-top:4px">{{ imgLabel }}</div>
+            </div>
+            <button style="{{ arrowStartStyle }}" onClick="{{ onNext }}">‹</button>
+            <button style="{{ arrowEndStyle }}" onClick="{{ onPrev }}">›</button>
+          </div>
+
+          <div style="display:flex;gap:7px;margin-top:12px;overflow-x:auto;padding-bottom:2px">
+            <sc-for list="{{ thumbs }}" as="t" hint-placeholder-count="8">
+              <button style="{{ t.style }}" onClick="{{ t.onPick }}">{{ t.n }}</button>
+            </sc-for>
+          </div>
+        </div>
+      </sc-if>
+      <sc-if value="{{ isEmpty }}" hint-placeholder-val="{{ false }}">
+        <div style="flex:1;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:14px">בחר דירה מהרשימה להצגת התמונות</div>
+      </sc-if>
+    </main>
+
+    <aside style="order:1;min-height:0;display:grid;grid-template-rows:auto auto 1fr;background:#fff">
+      <div style="display:flex;align-items:flex-end;gap:20px;padding:14px 20px 0;border-bottom:1px solid var(--line)">
+        <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3">
+          <button style="{{ t.style }}" onClick="{{ t.onPick }}">{{ t.label }}</button>
+        </sc-for>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 20px;border-bottom:1px solid var(--line);background:#fbfcfc">
+        <sc-if value="{{ hasPending }}" hint-placeholder-val="{{ false }}">
+          <button style="cursor:pointer;font-family:var(--font-body);font-size:12px;background:none;border:none;color:var(--lnk);padding:0;text-decoration:underline" onClick="{{ onConfirmAll }}">אשר את כל השינויים</button>
+        </sc-if>
+        <span style="flex:1"></span>
+        <button style="cursor:pointer;font-family:var(--font-body);font-size:12px;background:none;border:none;color:var(--mut);padding:0" onClick="{{ onSort }}">{{ sortLabel }}</button>
+      </div>
+
+      <div style="overflow-y:auto">
+        <sc-for list="{{ items }}" as="it" hint-placeholder-count="6">
+          <article style="{{ it.rowStyle }}" onClick="{{ it.onSelect }}" onMouseEnter="{{ it.onEnter }}" onMouseLeave="{{ it.onLeave }}">
+            <div style="display:flex;align-items:center;gap:8px">
+              <h3 style="{{ it.titleStyle }}">{{ it.addr }}</h3>
+              <sc-if value="{{ it.isNew }}" hint-placeholder-val="{{ false }}">
+                <button style="{{ it.actStyle }}" title="אשר — העבר לרשומה רגילה" onClick="{{ it.onConfirm }}">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+                </button>
+              </sc-if>
+              <sc-if value="{{ it.isGone }}" hint-placeholder-val="{{ false }}">
+                <button style="{{ it.actStyle }}" title="אשר — מחק מהרשימה" onClick="{{ it.onConfirm }}">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"></path></svg>
+                </button>
+              </sc-if>
+              <span style="flex:1"></span>
+              <span style="{{ it.priceStyle }}">{{ it.priceFmt }}</span>
+            </div>
+            <div style="display:flex;align-items:baseline;gap:9px;margin-top:4px;font-size:13px;font-variant-numeric:tabular-nums;color:#3d4d59">
+              <span>{{ it.city }}</span>
+              <span style="color:#c6ced4">·</span><span>{{ it.rooms }} חדרים</span>
+              <span style="color:#c6ced4">·</span><span>{{ it.sqm }} מ״ר</span>
+              <span style="color:#c6ced4">·</span><span>קומה {{ it.floor }}</span>
+              <span style="color:#c6ced4">·</span><span style="color:var(--mut)">{{ it.posted }}</span>
+            </div>
+            <button style="cursor:pointer;font-family:var(--font-body);font-size:12px;background:none;border:none;padding:0;margin-top:6px;color:var(--lnk);text-decoration:underline" onClick="{{ it.onToggleDetails }}">{{ it.detailsLabel }}</button>
+
+            <sc-if value="{{ it.expanded }}" hint-placeholder-val="{{ false }}">
+              <div style="margin-top:9px;padding-top:9px;border-top:1px solid var(--line)">
+                <p style="margin:0;font-size:12.5px;line-height:1.65;color:var(--tl)">{{ it.desc }}</p>
+                <div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:12px;color:#3d4d59">
+                  <sc-for list="{{ it.extras }}" as="f" hint-placeholder-count="4">
+                    <span style="font-variant-numeric:tabular-nums"><span style="color:var(--mut)">{{ f.k }} </span>{{ f.v }}</span>
+                  </sc-for>
+                </div>
+              </div>
+            </sc-if>
+          </article>
+        </sc-for>
+        <sc-if value="{{ isEmpty }}" hint-placeholder-val="{{ false }}">
+          <p style="font-size:13px;color:var(--mut);text-align:center;padding:34px 0">אין דירות שעונות על הסינון.</p>
+        </sc-if>
+      </div>
+    </aside>
+  </div>
+
+  <footer style="background:var(--nv2);color:#9db2c4;display:flex;align-items:center;gap:16px;padding:0 20px;height:34px;font-size:11.5px;font-variant-numeric:tabular-nums">
+    <span style="display:inline-flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:50%;background:#4f9a76"></span>מחובר ל‑yad2</span>
+    <span>סנכרון אחרון {{ syncedAt }}</span>
+    <span style="flex:1"></span>
+    <span>{{ newCount }} חדשות · {{ removedCount }} נעלמו · {{ totalCount }} במעקב</span>
+  </footer>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;showPricePerMeter&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;רשימה&quot;}}">
+const DATA = [
+  {id:1,addr:'שדרות גושן 24',city:'קרית מוצקין',price:1145000,rooms:4,sqm:92,floor:'2 מתוך 4',posted:'10.8.2026, 09:12',imgs:9,status:'new',
+   desc:'דירת 4 חדרים מרווחת בבניין מטופח, מוארת לשלושה כיווני אוויר. מרפסת שמש פונה לפארק, מיזוג מיני מרכזי, מטבח מחודש. הבניין עבר תמ״א 38/2 לפני שנתיים, יש מעלית ומחסן צמוד. כניסה גמישה.',
+   features:[['סוג נכס','דירה'],['חדרים','4'],['שטח','92 מ״ר'],['קומה','2 מתוך 4'],['מעלית','יש'],['חניה','חניה אחת'],['מרפסת','מרפסת שמש'],['ועד בית','160 ₪']],
+   hist:[['12.08.26','1,145,000','‎-30,000'],['02.08.26','1,175,000','‎-20,000'],['24.07.26','1,195,000','מחיר ראשון']]},
+  {id:2,addr:'אח״י אילת 7',city:'קרית ביאליק',price:1050000,rooms:3.5,sqm:84,floor:'1 מתוך 3',posted:'9.8.2026, 20:09',imgs:7,status:'new',
+   desc:'שלושה חדרים וחצי בקרית ביאליק הוותיקה, קרוב למרכז המסחרי ולבתי הספר. הדירה שמורה, מרצפות מקוריות במצב טוב, אפשרות להרחבה בהיתר קיים. ללא מעלית.',
+   features:[['סוג נכס','דירה'],['חדרים','3.5'],['שטח','84 מ״ר'],['קומה','1 מתוך 3'],['מעלית','אין'],['חניה','לא מוסדרת'],['מרפסת','מרפסת שירות'],['ועד בית','90 ₪']],
+   hist:[['09.08.26','1,050,000','מחיר ראשון']]},
+  {id:3,addr:'קרן היסוד 15',city:'קרית מוצקין',price:980000,rooms:3,sqm:75,floor:'קרקע',posted:'29.7.2026, 17:58',imgs:5,status:'removed',
+   desc:'דירת קרקע עם גינה קטנה, כניסה נפרדת. מתאימה למשפחה צעירה או להשקעה. המודעה הוסרה מ‑yad2 בסנכרון האחרון — כנראה נמכרה.',
+   features:[['סוג נכס','דירה'],['חדרים','3'],['שטח','75 מ״ר'],['קומה','קרקע'],['מעלית','אין'],['חניה','חניה אחת'],['מרפסת','גינה'],['ועד בית','120 ₪']],
+   hist:[['05.08.26','980,000','‎-45,000'],['28.07.26','1,025,000','מחיר ראשון']]},
+  {id:4,addr:'משה שרת 3',city:'קרית ביאליק',price:1220000,rooms:4,sqm:105,floor:'3 מתוך 4',posted:'6.8.2026, 15:27',imgs:11,status:'normal',
+   desc:'ארבעה חדרים גדולים עם מרפסת פינתית ונוף לכרמל. סלון רחב, שני חדרי רחצה, מיזוג בכל חדר. הבניין שקט, שמונה דיירים בלבד.',
+   features:[['סוג נכס','דירה'],['חדרים','4'],['שטח','105 מ״ר'],['קומה','3 מתוך 4'],['מעלית','יש'],['חניה','שתי חניות'],['מרפסת','מרפסת פינתית'],['ועד בית','210 ₪']],
+   hist:[['06.08.26','1,220,000','מחיר ראשון']]},
+  {id:5,addr:'ההסתדרות 41',city:'קרית מוצקין',price:1090000,rooms:3.5,sqm:88,floor:'4 מתוך 5',posted:'30.7.2026, 11:04',imgs:8,status:'normal',
+   desc:'דירה מוארת בקומה גבוהה, אוויר לשני כיוונים, ממ״ד. שופצה חלקית לפני שלוש שנים — מטבח וחדר רחצה.',
+   features:[['סוג נכס','דירה'],['חדרים','3.5'],['שטח','88 מ״ר'],['קומה','4 מתוך 5'],['מעלית','יש'],['חניה','חניה אחת'],['מרפסת','מרפסת שמש'],['ועד בית','175 ₪']],
+   hist:[['30.07.26','1,090,000','‎-25,000'],['21.07.26','1,115,000','מחיר ראשון']]},
+  {id:6,addr:'ורדינון 8',city:'קרית ביאליק',price:925000,rooms:3,sqm:72,floor:'2 מתוך 4',posted:'26.7.2026, 08:41',imgs:6,status:'normal',
+   desc:'שלושה חדרים במחיר נוח, דרושה השקעה. הבניין לפני חיזוק, האסיפה אישרה. פוטנציאל להשבחה.',
+   features:[['סוג נכס','דירה'],['חדרים','3'],['שטח','72 מ״ר'],['קומה','2 מתוך 4'],['מעלית','אין'],['חניה','לא מוסדרת'],['מרפסת','מרפסת שירות'],['ועד בית','80 ₪']],
+   hist:[['26.07.26','925,000','מחיר ראשון']]},
+  {id:7,addr:'הרצל 62',city:'קרית מוצקין',price:1175000,rooms:4,sqm:98,floor:'5 מתוך 5',posted:'20.7.2026, 15:27',imgs:10,status:'normal',
+   desc:'קומה עליונה עם גג צמוד בהיתר, נוף פתוח. ארבעה חדרים, סלון מוארך, מטבח נפרד.',
+   features:[['סוג נכס','דירה'],['חדרים','4'],['שטח','98 מ״ר'],['קומה','5 מתוך 5'],['מעלית','יש'],['חניה','חניה אחת'],['מרפסת','גג צמוד'],['ועד בית','190 ₪']],
+   hist:[['20.07.26','1,175,000','מחיר ראשון']]},
+  {id:8,addr:'דרך עכו 120',city:'קרית ביאליק',price:1010000,rooms:3,sqm:78,floor:'1 מתוך 4',posted:'17.7.2026, 12:20',imgs:7,status:'normal',
+   desc:'דירה מסודרת על ציר ראשי, תחבורה ציבורית בפתח הבניין. חלונות אקוסטיים בסלון.',
+   features:[['סוג נכס','דירה'],['חדרים','3'],['שטח','78 מ״ר'],['קומה','1 מתוך 4'],['מעלית','יש'],['חניה','חניה אחת'],['מרפסת','מרפסת שמש'],['ועד בית','140 ₪']],
+   hist:[['17.07.26','1,010,000','מחיר ראשון']]}
+];
+
+class Component extends DCLogic {
+  state = {
+    apts: DATA.map(a => ({...a})),
+    cities: ['קרית מוצקין','קרית ביאליק'],
+    min: 900000, max: 1220000, rooms: 3,
+    tab: 'all', sort: 'date',
+    selId: 1, imgIdx: 0, expanded: {1:true}
+  };
+
+  fmt(n){ return '₪' + Number(n).toLocaleString('en-US'); }
+
+  matched(){
+    const s = this.state;
+    return s.apts.filter(a => s.cities.includes(a.city) && a.price >= s.min && a.price <= s.max && a.rooms >= s.rooms);
+  }
+
+  listed(){
+    const s = this.state;
+    let l = this.matched();
+    if (s.tab === 'new') l = l.filter(a => a.status === 'new');
+    if (s.tab === 'gone') l = l.filter(a => a.status === 'removed');
+    const rank = a => a.status === 'new' ? 0 : a.status === 'removed' ? 1 : 2;
+    return l.slice().sort((x,y) => rank(x) - rank(y) || (s.sort === 'price' ? y.price - x.price : x.id - y.id));
+  }
+
+  confirm(a){
+    this.setState(s => ({
+      apts: a.status === 'removed' ? s.apts.filter(x => x.id !== a.id)
+                                   : s.apts.map(x => x.id === a.id ? {...x, status:'normal'} : x)
+    }));
+  }
+
+  renderVals(){
+    const s = this.state;
+    const showPer = this.props.showPricePerMeter ?? true;
+    const chip = on => 'cursor:pointer;font-family:var(--font-body);font-size:12.5px;height:30px;padding:0 13px;border-radius:15px;white-space:nowrap;border:1px solid ' +
+      (on ? 'rgba(255,255,255,.62)' : 'rgba(255,255,255,.2)') + ';background:' + (on ? 'rgba(255,255,255,.14)' : 'transparent') + ';color:' + (on ? '#fff' : '#a9bccb');
+
+    const cities = ['קרית מוצקין','קרית ביאליק'].map(label => ({
+      label, style: chip(s.cities.includes(label)),
+      onToggle: () => this.setState(st => ({cities: st.cities.includes(label) ? st.cities.filter(c => c !== label) : st.cities.concat(label)}))
+    }));
+
+    const roomOpts = [3,3.5,4].map((v,i) => ({
+      label: v + '+',
+      style: 'cursor:pointer;font-family:var(--font-body);font-size:12.5px;font-variant-numeric:tabular-nums;height:30px;padding:0 12px;border:none;' +
+        (i ? 'border-inline-start:1px solid rgba(255,255,255,.18);' : '') +
+        'background:' + (s.rooms === v ? 'rgba(255,255,255,.16)' : 'transparent') + ';color:' + (s.rooms === v ? '#fff' : '#a9bccb'),
+      onPick: () => this.setState({rooms:v})
+    }));
+
+    const matched = this.matched();
+    const newCount = matched.filter(a => a.status === 'new').length;
+    const goneCount = matched.filter(a => a.status === 'removed').length;
+    const tabStyle = on => 'cursor:pointer;font-family:var(--font-body);font-size:13px;background:none;border:none;padding:0 0 9px;color:' +
+      (on ? 'var(--lnk)' : 'var(--mut)') + ';border-bottom:2px solid ' + (on ? 'var(--lnk)' : 'transparent');
+    const tabs = [['all','הכל',matched.length],['new','חדשות',newCount],['gone','נעלמו',goneCount]].map(t => ({
+      label: t[1] + ' (' + t[2] + ')', style: tabStyle(s.tab === t[0]), onPick: () => this.setState({tab:t[0]})
+    }));
+
+    const list = this.listed();
+    const items = list.map(a => {
+      const isSel = a.id === s.selId, isNew = a.status === 'new', gone = a.status === 'removed';
+      const skip = ['סוג נכס','חדרים','שטח','קומה'];
+      const facts = a.features.filter(f => skip.indexOf(f[0]) < 0);
+      if (showPer) facts.push(['מחיר למ״ר', this.fmt(Math.round(a.price / a.sqm))]);
+      const url = 'yad2.co.il/item/' + (100000 + a.id * 731);
+      const hov = s.hoverId === a.id;
+      return {
+        addr: a.addr, city: a.city, rooms: a.rooms, sqm: a.sqm, floor: a.floor, posted: a.posted, desc: a.desc,
+        priceFmt: this.fmt(a.price), url, href: 'https://www.' + url,
+        isNew, isGone: gone,
+        actStyle: 'display:inline-flex;align-items:center;justify-content:center;cursor:pointer;width:22px;height:22px;padding:0;border-radius:var(--radius-sm);background:#fff;border:1px solid ' +
+          (gone ? 'var(--rd)' : 'var(--nwbd)') + ';color:' + (gone ? 'var(--rd)' : 'var(--lnk)') + ';opacity:' + (hov ? '1' : '0') + ';transition:opacity .12s',
+        extras: facts.map(f => ({k:f[0], v:f[1]})),
+        priceStyle: 'font-family:var(--font-heading);font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;color:' + (gone ? 'var(--rd)' : '#20303d'),
+        onEnter: () => this.setState({hoverId:a.id}),
+        onLeave: () => this.setState(st => ({hoverId: st.hoverId === a.id ? null : st.hoverId})),
+        rowStyle: 'cursor:pointer;padding:11px 20px 12px;border-bottom:1px solid var(--line);background:' +
+          (gone ? 'var(--rdbg)' : isNew ? 'var(--nwbg)' : isSel ? '#f4f7f9' : '#fff') +
+          ';box-shadow:' + (isSel ? 'inset 3px 0 0 var(--lnk)' : gone ? 'inset 3px 0 0 var(--rd)' : isNew ? 'inset 3px 0 0 var(--nwbd)' : 'none'),
+        titleStyle: 'font-family:var(--font-heading);font-weight:600;font-size:18px;margin:0;line-height:1.25;color:' + (gone ? 'var(--rd)' : 'var(--lnk)') +
+          (gone ? ';text-decoration:line-through;text-decoration-thickness:1px' : ''),
+        badge: isNew ? 'נוספה בסנכרון האחרון' : gone ? 'לא מופיעה יותר ב‑yad2' : '',
+        badgeStyle: 'font-size:11px;letter-spacing:.06em;padding:3px 9px;border-radius:var(--radius-sm);border:1px solid ' +
+          (gone ? 'var(--rd)' : 'var(--nwbd)') + ';color:' + (gone ? 'var(--rd)' : 'var(--lnk)'),
+        confirmLabel: gone ? 'אשר והסר מהרשימה' : 'אשר',
+        confirmStyle: 'cursor:pointer;font-family:var(--font-body);font-size:11.5px;padding:3px 10px;border-radius:var(--radius-sm);background:#fff;border:1px solid ' +
+          (gone ? 'var(--rd)' : 'var(--nwbd)') + ';color:' + (gone ? 'var(--rd)' : 'var(--lnk)'),
+        snippet: a.desc,
+        snippetStyle: 'margin:8px 0 0;font-size:12.5px;line-height:1.6;color:var(--tl);' +
+          (s.expanded[a.id] ? 'display:none' : 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden'),
+        detailsLabel: s.expanded[a.id] ? 'סגור' : 'פרטים נוספים',
+        expanded: !!s.expanded[a.id],
+        features: facts.map(f => ({k:f[0], v:f[1]})),
+        priceHistory: a.hist.map(h => ({date:h[0], price:'₪' + h[1], delta:h[2],
+          deltaStyle: 'padding:4px 0;border-bottom:1px solid var(--line);text-align:end;font-variant-numeric:tabular-nums;color:' + (h[2].indexOf('-') >= 0 ? 'var(--rd)' : 'var(--mut)')})),
+        onSelect: () => this.setState({selId:a.id, imgIdx:0}),
+        onConfirm: (e) => { e.stopPropagation(); this.confirm(a); },
+        onToggleDetails: (e) => { e.stopPropagation(); this.setState(st => ({expanded: {...st.expanded, [a.id]: !st.expanded[a.id]}})); }
+      };
+    });
+
+    const a = list.find(x => x.id === s.selId) || list[0];
+    const idx = a ? (s.imgIdx % a.imgs + a.imgs) % a.imgs : 0;
+    const arrow = 'position:absolute;top:50%;transform:translateY(-50%);cursor:pointer;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.92);border:1px solid var(--line);color:#3d4d59;font-size:16px;line-height:1';
+
+    return {
+      numStyle: 'width:82px;font-family:var(--font-body);font-size:13px;font-variant-numeric:tabular-nums;text-align:center;padding:3px 2px;border:none;border-bottom:1px solid rgba(255,255,255,.34);background:transparent;color:#fff;outline:none',
+      minPrice: s.min, maxPrice: s.max,
+      onMin: e => this.setState({min: Math.min(Number(e.target.value) || 0, s.max - 10000)}),
+      onMax: e => this.setState({max: Math.max(Number(e.target.value) || 0, s.min + 10000)}),
+      cities, roomOpts, tabs, items,
+      shownCount: list.length, totalCount: s.apts.length,
+      newCount, removedCount: goneCount,
+      hasPending: newCount + goneCount > 0,
+      isEmpty: list.length === 0,
+      syncedAt: '20:15',
+      sortLabel: s.sort === 'date' ? 'לפי תאריך ↓' : 'לפי מחיר ↓',
+      onSort: () => this.setState(st => ({sort: st.sort === 'date' ? 'price' : 'date'})),
+      onSync: () => this.forceUpdate(),
+      onConfirmAll: () => this.setState(st => ({apts: st.apts.filter(x => x.status !== 'removed').map(x => ({...x, status:'normal'}))})),
+      hasSelection: !!a,
+      imgLabel: a ? (idx + 1) + ' / ' + a.imgs : '',
+      arrowStartStyle: arrow + ';inset-inline-start:14px',
+      arrowEndStyle: arrow + ';inset-inline-end:14px',
+      thumbs: a ? Array.from({length:a.imgs}, (_,i) => ({
+        n: i + 1,
+        style: 'flex:none;width:78px;height:54px;cursor:pointer;font-family:var(--font-body);font-size:11.5px;font-variant-numeric:tabular-nums;color:#9aa7b1;background:' +
+          (i === idx ? '#dfe4e8' : '#eceff1') + ';border:1px solid ' + (i === idx ? 'var(--lnk)' : 'var(--line)'),
+        onPick: () => this.setState({imgIdx:i})
+      })) : [],
+      onPrev: () => this.setState(st => ({imgIdx: st.imgIdx + 1})),
+      onNext: () => this.setState(st => ({imgIdx: st.imgIdx - 1})),
+      sel: a ? {addr:a.addr, city:a.city, priceFmt:this.fmt(a.price), href:'https://www.yad2.co.il/item/' + (100000 + a.id * 731)} : null
+    };
+  }
+}
+
+</script>
+</body>
+</html>
