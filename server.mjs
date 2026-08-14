@@ -94,11 +94,11 @@ function demoListings(cycle, filters) {
     && item.rooms >= filters.minRooms);
 }
 
-async function liveListings(filters, knownIds) {
+async function liveListings(filters, knownIds, hashedIds) {
   if (liveSyncActive) throw new Yad2Error('סנכרון אחר עדיין מתבצע', 'sync_in_progress', 409);
   liveSyncActive = true;
   try {
-    return await fetchListings(filters, CITY_CODES, knownIds);
+    return await fetchListings(filters, CITY_CODES, knownIds, hashedIds);
   } finally {
     liveSyncActive = false;
   }
@@ -128,8 +128,9 @@ async function handleSync(request, response) {
       minRooms: Number(body.filters.minRooms),
     };
     const knownIds = Array.isArray(body.knownIds) ? body.knownIds.slice(0, 5000).map(String) : [];
+    const hashedIds = Array.isArray(body.hashedIds) ? body.hashedIds.slice(0, 5000).map(String) : [];
     const syncResult = LIVE_MODE
-      ? await liveListings(filters, knownIds)
+      ? await liveListings(filters, knownIds, hashedIds)
       : { listings: demoListings(body.demoCycle, filters), complete: true, total: 0 };
     json(response, 200, {
       source: LIVE_MODE ? 'live' : 'demo',
@@ -141,6 +142,8 @@ async function handleSync(request, response) {
       detailsMissing: syncResult.detailsMissing,
       detailsFilled: syncResult.detailsFilled,
       detailsThrottled: syncResult.detailsThrottled,
+      coversMissing: syncResult.coversMissing,
+      coversHashed: syncResult.coversHashed,
     });
   } catch (error) {
     json(response, error instanceof Yad2Error ? error.status : 502, {

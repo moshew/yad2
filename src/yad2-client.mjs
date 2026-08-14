@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { rm } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { DETAILS_VERSION } from './data.js';
 
@@ -13,11 +13,14 @@ const FEED_URL = 'https://gw.yad2.co.il/realestate-feed/forsale/feed';
 const ITEM_URL = 'https://www.yad2.co.il/realestate/item';
 // The feed carries no dates, description or amenities, so those come from each ad's own
 // page, which embeds the full record as __NEXT_DATA__. That is one request per ad, but each
-// ad is only ever looked up once: the record is stamped and the caller reports it as known
-// from then on. A sync therefore works through every ad still missing details, which is slow
-// the first time over a long list and free on every run after it.
+// ad is only ever looked up once: what is read is written to the cache below the moment it
+// arrives. A sync therefore works through every ad still missing details, which is slow the
+// first time over a long list and free on every run after it.
 const DETAIL_CONCURRENCY = 2;
 const MAX_CONSECUTIVE_DETAIL_FAILURES = 10;
+// Cover photos come from the image CDN, which is not behind the bot manager: they are plain
+// downloads that neither need pacing nor risk flagging the profile.
+const COVER_HASH_CONCURRENCY = 4;
 const LAUNCH_TIMEOUT_MS = 45_000;
 const PROFILE_DIR = path.resolve('.runtime/yad2-profile');
 // Buckets that hold real ads. kingOfTheHar/trio/booster/leadingBroker are agency promos.
@@ -28,6 +31,54 @@ const REQUEST_GAP_MS = 900;
 const PRIME_SETTLE_MS = 4000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// An ad's description, date, amenities and cover photo are fixed once it is posted — only the
+// price moves, and that rides along with the feed. They are therefore a property of the ad and
+// not of whoever is looking at it, so they are kept here rather than only in the caller's
+// storage: a browser profile that was cleared, or a run cut short before the caller's single
+// save at the end, would otherwise send the whole list back through yad2 for facts already
+// read. Written as each one arrives, so an interrupted sync loses nothing.
+//
+// Entries are keyed by token and never expire. Ads that leave yad2 leave their entry behind,
+// which costs about a kilobyte each and saves nothing to prune.
+const CACHE_FILE = path.resolve('.runtime/yad2-details.json');
+const CACHE_FLUSH_EVERY = 20;
+let cache = null;
+let cacheDirty = false;
+let cacheWrites = 0;
+
+async function loadCache() {
+  if (cache) return cache;
+  try {
+    const parsed = JSON.parse(await readFile(CACHE_FILE, 'utf8'));
+    cache = parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    // No cache yet, or one left unreadable by a kill mid-write. Either way the run just
+    // refills it; a lost cache costs time, never correctness.
+    cache = {};
+  }
+  return cache;
+}
+
+async function saveCache() {
+  if (!cacheDirty || !cache) return;
+  cacheDirty = false;
+  cacheWrites = 0;
+  try {
+    await mkdir(path.dirname(CACHE_FILE), { recursive: true });
+    await writeFile(CACHE_FILE, JSON.stringify(cache));
+  } catch { /* the cache is an optimisation; a failed write only costs a later re-fetch */ }
+}
+
+// Flushed in batches rather than per ad: the file is rewritten whole, and at one write per ad
+// page that would cost more than the request it is saving.
+async function remember(id, patch) {
+  const store = await loadCache();
+  store[id] = { ...store[id], ...patch };
+  cacheDirty = true;
+  cacheWrites += 1;
+  if (cacheWrites >= CACHE_FLUSH_EVERY) await saveCache();
+}
 
 export class Yad2Error extends Error {
   constructor(message, code = 'sync_failed', status = 502) {
@@ -361,6 +412,7 @@ async function enrichListings(listings) {
           const { details, captcha } = await fetchItemDetails(listing.id);
           if (details) {
             Object.assign(listing, details);
+            await remember(listing.id, { details });
             filled = true;
           } else if (captcha) {
             await recover();
@@ -380,7 +432,70 @@ async function enrichListings(listings) {
   });
 
   await Promise.all(workers);
+  await saveCache();
   return { enriched, throttled };
+}
+
+// The same apartment is often posted several times over, and nothing in the record says so:
+// each upload gets its own token, its own CDN file and a re-encode of the photo, and the size
+// and floor are varied between the copies. What repeats is the picture, so every ad is
+// fingerprinted by a difference hash of its cover — see `duplicateGroups` in src/state.js for
+// how the fingerprints are grouped and why the threshold there is as tight as it is.
+//
+// The bytes are pulled here in Node, where there is no CORS to satisfy, and decoded inside the
+// browser page, which is the only JPEG decoder at hand. Handing the page a Blob rather than the
+// image URL matters twice over: the CDN sends no Access-Control-Allow-Origin, so a canvas fed
+// from its URL could not be read back, and a Blob is same-origin to any page.
+async function fetchCoverHash(url) {
+  const response = await fetch(url);
+  if (!response.ok) return null;
+  const base64 = Buffer.from(await response.arrayBuffer()).toString('base64');
+  const { page } = await openSession();
+  return page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+    // The image is squeezed to 9x8 greys and each pixel compared with the one to its right.
+    // That describes the picture and not its encoding, which is what makes two uploads of one
+    // photo match even though their files never do.
+    const canvas = new OffscreenCanvas(9, 8);
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(bitmap, 0, 0, 9, 8);
+    bitmap.close();
+    const { data: pixels } = context.getImageData(0, 0, 9, 8);
+    const grey = (x, y) => {
+      const offset = (y * 9 + x) * 4;
+      return 0.299 * pixels[offset] + 0.587 * pixels[offset + 1] + 0.114 * pixels[offset + 2];
+    };
+    let bits = '';
+    for (let y = 0; y < 8; y += 1) {
+      for (let x = 0; x < 8; x += 1) bits += grey(x, y) < grey(x + 1, y) ? '1' : '0';
+    }
+    return bits.match(/.{8}/g).map((byte) => Number.parseInt(byte, 2).toString(16).padStart(2, '0')).join('');
+  }, base64);
+}
+
+// Run before the ad pages are read: a hash costs one open CDN request and cannot be refused
+// the way a protected page can, so it should not be lost when a long details run is cut short.
+async function hashCovers(listings) {
+  let cursor = 0;
+  let hashed = 0;
+  const workers = Array.from({ length: Math.min(COVER_HASH_CONCURRENCY, listings.length) }, async () => {
+    while (cursor < listings.length) {
+      const listing = listings[cursor];
+      cursor += 1;
+      try {
+        const hash = await fetchCoverHash(listing.images[0]);
+        if (hash) {
+          listing.coverHash = hash;
+          await remember(listing.id, { coverHash: hash });
+          hashed += 1;
+        }
+      } catch { /* the ad keeps its record; the next sync hashes it */ }
+    }
+  });
+  await Promise.all(workers);
+  await saveCache();
+  return hashed;
 }
 
 function feedUrl({ cityId, filters, page }) {
@@ -432,7 +547,7 @@ async function fetchCity({ cityName, cityId, filters }) {
   return { listings, total, complete, pagesRead, totalPages, collected: collected.size };
 }
 
-export async function fetchListings(filters, cityCodes, knownIds = []) {
+export async function fetchListings(filters, cityCodes, knownIds = [], hashedIds = []) {
   const byId = new Map();
   const perCity = [];
   const known = new Set(knownIds.map(String));
@@ -458,9 +573,40 @@ export async function fetchListings(filters, cityCodes, knownIds = []) {
     && listing.price <= filters.maxPrice
     && listing.rooms >= filters.minRooms);
 
-  // Details do not change once an ad is up, so only ads the caller has never seen are
-  // fetched. That keeps the first sync heavy and every later one nearly free.
-  const missing = listings.filter((listing) => !known.has(listing.id));
+  // Anything read on an earlier run is put back on the record before deciding what is left to
+  // fetch. This is also what repairs a caller that lost its own copy: the facts are returned
+  // to it from here instead of from yad2.
+  const store = await loadCache();
+  let restored = 0;
+  for (const listing of listings) {
+    const entry = store[listing.id];
+    if (!entry) continue;
+    if (entry.coverHash) listing.coverHash = entry.coverHash;
+    // Stale-version entries are left alone rather than applied: a DETAILS_VERSION bump exists
+    // precisely to have the ad read again, and the new answer overwrites the entry.
+    if (entry.details?.detailsVersion === DETAILS_VERSION) {
+      Object.assign(listing, entry.details);
+      restored += 1;
+    }
+  }
+  if (restored) console.log(`[yad2] ${restored} listings restored from the local cache`);
+
+  // Cover hashes are tracked apart from details: they are cheap and safe, so an ad that has
+  // one already is skipped without forcing its ad page to be read again.
+  const hashed = new Set(hashedIds.map(String));
+  const unhashed = listings.filter((listing) =>
+    !hashed.has(listing.id) && !listing.coverHash && listing.images.length);
+  let coversHashed = 0;
+  if (unhashed.length) {
+    console.log(`[yad2] hashing cover photos for ${unhashed.length} listings…`);
+    coversHashed = await hashCovers(unhashed);
+    console.log(`[yad2] cover hashes filled for ${coversHashed}/${unhashed.length}`);
+  }
+
+  // Details do not change once an ad is up, so an ad is read only when neither the caller nor
+  // the cache already holds them. That keeps the first sync heavy and every later one free.
+  const missing = listings.filter((listing) =>
+    !known.has(listing.id) && listing.detailsVersion !== DETAILS_VERSION);
   let details = { enriched: 0, throttled: false };
   if (missing.length) {
     console.log(`[yad2] fetching details for ${missing.length} listings without them…`);
@@ -477,5 +623,7 @@ export async function fetchListings(filters, cityCodes, knownIds = []) {
     detailsMissing: missing.length,
     detailsFilled: details.enriched,
     detailsThrottled: details.throttled,
+    coversMissing: unhashed.length,
+    coversHashed,
   };
 }

@@ -9,9 +9,11 @@ import {
 import {
   acknowledgeAll,
   acknowledgeListing,
+  duplicateGroups,
   isPending,
   listingMatches,
   reconcileListings,
+  toggleStar,
 } from './state.js';
 
 const app = document.querySelector('#app');
@@ -21,6 +23,7 @@ const ICONS = {
   external: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg>',
   trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg>',
+  star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.7 2.9 5.9 6.5.95-4.7 4.58 1.1 6.47L12 17.55l-5.8 3.05 1.1-6.47-4.7-4.58 6.5-.95Z"/></svg>',
   arrowLeft: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
   arrowRight: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
   image: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>',
@@ -45,6 +48,10 @@ function loadState() {
     sort: 'date-desc',
     imageIndex: 0,
     tombstones: [],
+    // Copies the reader threw away. The ad itself is still live on yad2 and keeps arriving with
+    // every sync, so unlike a tombstone this list is a standing instruction to never show it —
+    // otherwise the discarded copy would come straight back on the next run.
+    hiddenIds: [],
     demoCycle: 0,
     sync: { lastAt: '2026-08-13T17:15:00.000Z', error: null, source: 'demo' },
   };
@@ -119,12 +126,25 @@ function statusMeta(listing) {
   return null;
 }
 
+// The tint a row carries, and — through its place in this list — where the row sorts. One
+// order serves both, so the colours in the list always run top to bottom in the same sequence.
+// A starred ad is placed under the ads awaiting a decision and above everything else.
+const ROW_TONES = ['status-new', 'status-returned', 'status-gone', 'is-starred', 'status-price'];
+
+function rowTone(listing) {
+  if (['new', 'returned', 'gone'].includes(listing.status)) return `status-${listing.status}`;
+  if (listing.starred) return 'is-starred';
+  if (listing.priceChangePending) return 'status-price';
+  return '';
+}
+
 function derived() {
   const filtersValid = Number.isFinite(Number(state.filters.minPrice))
     && Number.isFinite(Number(state.filters.maxPrice))
     && Number(state.filters.minPrice) < Number(state.filters.maxPrice);
+  const hidden = new Set(state.hiddenIds || []);
   const matched = filtersValid
-    ? state.listings.filter((listing) => listingMatches(listing, state.filters))
+    ? state.listings.filter((listing) => !hidden.has(listing.id) && listingMatches(listing, state.filters))
     : [];
   const counts = {
     all: matched.length,
@@ -137,11 +157,8 @@ function derived() {
   if (state.viewStatus === 'gone') visible = matched.filter((item) => item.status === 'gone');
 
   const rank = (listing) => {
-    if (listing.status === 'new') return 0;
-    if (listing.status === 'returned') return 1;
-    if (listing.status === 'gone') return 2;
-    if (listing.priceChangePending) return 3;
-    return 4;
+    const index = ROW_TONES.indexOf(rowTone(listing));
+    return index === -1 ? ROW_TONES.length : index;
   };
   visible = [...visible].sort((a, b) => {
     const statusDiff = rank(a) - rank(b);
@@ -151,8 +168,17 @@ function derived() {
     return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
   });
 
+  // Grouped over the ads the query matched rather than the whole store, so the count a row
+  // shows is the count of copies the reader can actually reach in the list.
+  const duplicates = new Map();
+  for (const group of duplicateGroups(matched)) {
+    for (const listing of group.listings) {
+      duplicates.set(listing.id, group.listings.filter((item) => item.id !== listing.id));
+    }
+  }
+
   const selected = visible.find((item) => item.id === state.selectedId) || visible[0] || null;
-  return { filtersValid, matched, counts, visible, selected };
+  return { filtersValid, matched, counts, visible, selected, duplicates };
 }
 
 function cityChip(city) {
@@ -216,17 +242,21 @@ function tabsTemplate(counts) {
   </div>`;
 }
 
-function listingRow(listing, effectiveSelectedId) {
+function listingRow(listing, effectiveSelectedId, twins = []) {
   const selected = effectiveSelectedId === listing.id;
   const status = statusMeta(listing);
   const ackTitle = listing.status === 'gone' ? 'אישור ומחיקה לצמיתות' : 'אישור השינוי';
-  return `<article class="listing-row ${selected ? 'is-selected' : ''} ${status?.className || ''}" data-listing-id="${escapeHtml(listing.id)}">
+  const starTitle = listing.starred ? 'ביטול הסימון בכוכב' : 'סימון בכוכב';
+  const dupTitle = `אותה תמונה ראשית מופיעה ב־${twins.length + 1} מודעות — ככל הנראה אותה דירה`;
+  return `<article class="listing-row ${selected ? 'is-selected' : ''} ${rowTone(listing)}" data-listing-id="${escapeHtml(listing.id)}">
     <button class="row-select" type="button" data-action="select-listing" data-id="${escapeHtml(listing.id)}" aria-label="הצגת התמונות של ${escapeHtml(listing.address)}"></button>
     <div class="listing-line">
       <div class="listing-title-wrap">
         <h3>${escapeHtml(listing.address)}</h3>
         ${status?.label ? `<span class="status-badge ${status.className}">${escapeHtml(status.label)}</span>` : ''}
+        ${twins.length ? `<span class="status-badge status-duplicate" title="${dupTitle}">כפילות ×${twins.length + 1}</span>` : ''}
         ${isPending(listing) ? `<button class="ack-button" type="button" data-action="ack" data-id="${escapeHtml(listing.id)}" title="${ackTitle}" aria-label="${ackTitle}">${listing.status === 'gone' ? ICONS.trash : ICONS.check}</button>` : ''}
+        <button class="star-button ${listing.starred ? 'is-on' : ''}" type="button" data-action="toggle-star" data-id="${escapeHtml(listing.id)}" title="${starTitle}" aria-label="${starTitle}" aria-pressed="${Boolean(listing.starred)}">${ICONS.star}</button>
       </div>
       <div class="row-price-block">
         <strong class="row-price">${formatPrice(listing.price)}</strong>
@@ -259,7 +289,7 @@ function listTemplate(data) {
     </div>
     <div class="list-scroll" data-testid="listing-scroll">
       ${data.visible.length
-        ? data.visible.map((listing) => listingRow(listing, data.selected?.id)).join('')
+        ? data.visible.map((listing) => listingRow(listing, data.selected?.id, data.duplicates.get(listing.id))).join('')
         : `<div class="empty-list">${ICONS.image}<h3>אין דירות מתאימות</h3><p>${data.filtersValid ? 'אפשר לשנות את הסינון ולראות תוצאות נוספות.' : 'יש לתקן את טווח המחיר כדי להציג תוצאות.'}</p></div>`}
     </div>
   </aside>`;
@@ -329,9 +359,31 @@ function cardFacts(listing) {
   ].filter(([, value]) => value);
 }
 
+// The copies are listed with the facts that differ between them — size, floor and price — since
+// that is the whole question the reader has once two ads turn out to share a photo: whether the
+// second one is telling a different story about the same apartment. Nothing else shares the row:
+// the office that posted the copy says nothing about that question, and naming it only pushed
+// the facts off the edge they line up on. The row ends with the button that drops the copy.
+function duplicatesTemplate(twins) {
+  if (!twins?.length) return '';
+  const removeTitle = 'מחיקת העותק מהמעקב';
+  return `<div class="apt-duplicates">
+    <h2>אותה תמונה ראשית ב־${twins.length + 1} מודעות</h2>
+    <p>ככל הנראה אותה דירה שפורסמה יותר מפעם אחת.</p>
+    <ul>
+      ${twins.map((twin) => `<li>
+        <button type="button" class="dup-open" data-action="select-listing" data-id="${escapeHtml(twin.id)}">
+          <span class="dup-facts">${formatNumber(twin.sqm)} מ״ר · קומה ${escapeHtml(twin.floor)}${twin.topFloor ? ` מתוך ${escapeHtml(String(twin.topFloor))}` : ''} · ${formatPrice(twin.price)}</span>
+        </button>
+        <button type="button" class="dup-delete" data-action="hide-listing" data-id="${escapeHtml(twin.id)}" title="${removeTitle}" aria-label="${removeTitle}">${ICONS.trash}</button>
+      </li>`).join('')}
+    </ul>
+  </div>`;
+}
+
 // The full record of the selected ad, replacing the per-row "פרטים נוספים" drawer: everything
 // the sync collected lives in one card next to the photo instead of pushing the list around.
-function cardTemplate(selected) {
+function cardTemplate(selected, twins) {
   const images = listingImages(selected);
   const safeIndex = currentImageIndex(images);
   const facts = cardFacts(selected);
@@ -366,6 +418,7 @@ function cardTemplate(selected) {
     <div class="apt-rule"></div>
     <p class="apt-desc">${escapeHtml(selected.description
       || (pendingDetails ? 'הפרטים המלאים יימשכו בסנכרון הבא.' : 'למודעה זו לא צורף תיאור.'))}</p>
+    ${duplicatesTemplate(twins)}
     <div class="apt-dates">
       <span>פורסמה ${formatDate(selected.publishedAt)}</span>
       <span>זוהתה לראשונה ${formatDate(selected.firstSeenAt)}</span>
@@ -413,7 +466,7 @@ function render() {
   app.innerHTML = `<div class="app-shell">
     ${headerTemplate(data)}
     <div class="workspace">
-      ${data.selected ? `${galleryTemplate(data.selected)}${cardTemplate(data.selected)}` : emptyWorkspaceTemplate()}
+      ${data.selected ? `${galleryTemplate(data.selected)}${cardTemplate(data.selected, data.duplicates.get(data.selected.id))}` : emptyWorkspaceTemplate()}
       ${listTemplate(data)}
     </div>
     ${footerTemplate(data)}
@@ -460,11 +513,16 @@ async function syncListings() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // Ads already held keep their details, so the server only has to look up the new ones.
+      // Cover hashes are reported separately: they are cheap to fill and never expire, so an
+      // ad missing only its hash should not drag its whole ad page through the sync again.
       body: JSON.stringify({
         filters: state.filters,
         demoCycle: state.demoCycle + 1,
         knownIds: state.listings
           .filter((listing) => listing.detailsVersion === DETAILS_VERSION)
+          .map((listing) => listing.id),
+        hashedIds: state.listings
+          .filter((listing) => listing.coverHash)
           .map((listing) => listing.id),
       }),
     });
@@ -494,11 +552,15 @@ async function syncListings() {
       sync: { lastAt: now, error: null, source: payload.source || 'demo' },
     };
     persist();
-    showToast(payload.source === 'live'
+    const hidden = new Set(state.hiddenIds || []);
+    const duplicates = duplicateGroups(listings
+      .filter((listing) => !hidden.has(listing.id) && listingMatches(listing, state.filters)));
+    const duplicateNote = duplicates.length ? ` · ${duplicates.length} קבוצות של מודעות משוכפלות` : '';
+    showToast(`${payload.source === 'live'
       ? payload.complete === false
         ? `התקבלו ${payload.listings.length} מודעות חלקיות; לא סומנו נעלמות כי לא נקראו כל התוצאות`
         : `הסנכרון הושלם — התקבלו ${payload.listings.length} מודעות`
-      : 'סנכרון ההדגמה הושלם וזוהו השינויים', 'success');
+      : 'סנכרון ההדגמה הושלם וזוהו השינויים'}${duplicateNote}`, 'success');
   } catch (error) {
     state = {
       ...state,
@@ -544,6 +606,7 @@ app.addEventListener('click', (event) => {
   if (action === 'set-rooms') updateFilter('minRooms', Number(control.dataset.rooms));
   if (action === 'view-status') setState({ viewStatus: control.dataset.status, imageIndex: 0 });
   if (action === 'select-listing') setState({ selectedId: control.dataset.id, imageIndex: 0 });
+  if (action === 'toggle-star') setState({ listings: toggleStar(state.listings, control.dataset.id) });
   if (action === 'ack') {
     const id = control.dataset.id;
     const result = acknowledgeListing(state.listings, id);
@@ -552,6 +615,17 @@ app.addEventListener('click', (event) => {
       : state.tombstones;
     const selectedId = result.removedId === state.selectedId ? null : state.selectedId;
     setState({ listings: result.listings, tombstones, selectedId });
+  }
+  // The record itself is left in place rather than deleted: the ad is still live, so the next
+  // sync would only put it back, and keeping it means its price history is still there if the
+  // copy that was kept disappears instead.
+  if (action === 'hide-listing') {
+    const id = control.dataset.id;
+    setState({
+      hiddenIds: [...new Set([...(state.hiddenIds || []), id])],
+      selectedId: state.selectedId === id ? null : state.selectedId,
+    });
+    showToast('העותק הוסר מהמעקב', 'success');
   }
   if (action === 'ack-all') {
     const result = acknowledgeAll(state.listings);

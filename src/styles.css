@@ -9,6 +9,8 @@
   --blue-bg: #eef4fa;
   --blue-border: #8fb3d4;
   --amber-bg: #fff6e8;
+  --sand-bg: #fbf8e4;
+  --sand-border: #c0a33f;
   --line: #e2e6ea;
   --muted: #75838e;
   --ink: #20303d;
@@ -686,6 +688,102 @@ svg {
   text-wrap: pretty;
 }
 
+.apt-duplicates {
+  margin-top: 16px;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--wash);
+}
+
+.apt-duplicates h2 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-heading);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.apt-duplicates p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.apt-duplicates ul {
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.apt-duplicates li {
+  position: relative;
+}
+
+.apt-duplicates li + li {
+  margin-top: 5px;
+}
+
+.dup-open {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  /* The end padding is the discard button's slot — 9px of inset, a 22px button, and room to
+     breathe — kept clear at all times so the row does not reflow when the pointer arrives.
+     Written as inline rather than physical: this card is RTL, and `padding-right` would open
+     the gap on the start side, holding the facts off the edge they line up on. */
+  padding-block: 7px;
+  padding-inline: 9px 40px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--link);
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: start;
+  transition: border-color 100ms ease, background 100ms ease;
+}
+
+.apt-duplicates li:hover .dup-open {
+  border-color: var(--blue-border);
+  background: var(--blue-bg);
+}
+
+.dup-facts {
+  font-variant-numeric: tabular-nums;
+}
+
+.dup-delete {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 9px;
+  transform: translateY(-50%);
+  transition: opacity 100ms ease;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm, 2px);
+  background: var(--paper);
+  color: var(--muted);
+  opacity: 0;
+}
+
+.apt-duplicates li:hover .dup-delete,
+.dup-delete:focus-visible {
+  opacity: 1;
+}
+
+.dup-delete:hover {
+  border-color: #d99c95;
+  background: var(--red-bg);
+  color: var(--red);
+}
+
 .apt-dates {
   display: flex;
   flex-wrap: wrap;
@@ -826,6 +924,13 @@ svg {
   box-shadow: inset -3px 0 0 var(--red);
 }
 
+/* A row carries exactly one tone, so these never compete: the ordering that decides which one
+   a starred ad shows lives in ROW_TONES, alongside the sort that puts it in the same place. */
+.listing-row.is-starred {
+  background: var(--sand-bg);
+  box-shadow: inset -3px 0 0 var(--sand-border);
+}
+
 .listing-row.status-price {
   background: var(--amber-bg);
   box-shadow: inset -3px 0 0 #ca9a4a;
@@ -904,6 +1009,15 @@ svg {
   color: #6f528f;
 }
 
+/* A duplicate is an observation about the ad rather than a change waiting for the reader, so
+   the badge is filled in grey instead of taking one of the outlined status colours. */
+.status-badge.status-duplicate {
+  border-color: #cdd4da;
+  background: var(--wash);
+  color: #5c6a75;
+  font-variant-numeric: tabular-nums;
+}
+
 .status-badge.status-price {
   border-color: #d8b677;
   color: #825c1d;
@@ -924,9 +1038,36 @@ svg {
   transition: opacity 100ms ease, background 100ms ease;
 }
 
+/* Bare glyph, no frame: the star is a mark rather than a control, and it appears only under
+   the pointer — a marked ad is told apart by the row's tint, not by a badge sitting in the
+   line. Hovering is also the only moment the filled star has to say what a click would undo. */
+.star-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #b39528;
+  opacity: 0;
+  transition: opacity 100ms ease, color 100ms ease;
+}
+
 .listing-row:hover .ack-button,
-.ack-button:focus-visible {
+.listing-row:hover .star-button,
+.ack-button:focus-visible,
+.star-button:focus-visible {
   opacity: 1;
+}
+
+.star-button.is-on svg {
+  fill: currentColor;
+}
+
+.star-button:hover {
+  color: #8a6f14;
 }
 
 .status-gone .ack-button {

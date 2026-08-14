@@ -31,7 +31,26 @@ test('desktop flow syncs and persists filters through Playwright', async () => {
     const page = await context.newPage();
     await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
 
+    assert.equal(await page.locator('.listing-row').count(), 9);
+
+    // The two ads that share a cover photo are marked on both rows, and opening one of them
+    // lists the other as a copy that can be reached from the card.
+    assert.equal(await page.locator('.status-badge.status-duplicate').count(), 2);
+    await page.locator('.listing-row', { hasText: 'שדרות גושן 24' }).locator('.row-select').click();
+    await page.locator('.apt-duplicates').waitFor({ state: 'visible' });
+    assert.match(await page.locator('.apt-duplicates h2').innerText(), /2 מודעות/);
+    await page.locator('.dup-open').click();
+    assert.equal(await page.locator('.apt-card h1').innerText(), 'קרית מוצקין');
+
+    // Discarding the copy drops it from the list for good, and the badge goes with it because
+    // one ad is left holding the photo.
+    await page.locator('.dup-delete').click();
+    await page.locator('.apt-duplicates').waitFor({ state: 'detached' });
     assert.equal(await page.locator('.listing-row').count(), 8);
+    assert.equal(await page.locator('.status-badge.status-duplicate').count(), 0);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    assert.equal(await page.locator('.listing-row').count(), 8);
+
     await page.getByRole('button', { name: 'סנכרן', exact: true }).click();
     await page.getByText('קדיש לוז 12', { exact: true }).waitFor({ state: 'visible' });
     assert.equal(await page.getByText('קדיש לוז 12', { exact: true }).count(), 1);

@@ -57,7 +57,31 @@ export const INITIAL_LISTINGS = [
     description: 'דירת 4 חדרים מרווחת בבניין מטופח, מוארת לשלושה כיווני אוויר. מרפסת שמש פונה לפארק, מיזוג מיני מרכזי ומטבח מחודש. הבניין עבר תמ״א 38/2 לפני שנתיים, יש מעלית ומחסן צמוד. כניסה גמישה.',
     publishedAt: '2026-08-10T06:12:00.000Z',
     link: 'https://www.yad2.co.il/realestate/item/yad2-100731',
-    status: 'new',
+    status: 'normal',
+    coverHash: 'c7c3e1e0f0b09a92',
+  }, 0),
+  // The same apartment posted a second time. yad2 keeps no link between the copies and the
+  // sizes, floors and even the address they state differ, so the cover photo — here the shared
+  // coverHash — is the only thing that ties them together. The rest of the fixtures carry no
+  // hash on purpose: they reuse the same four photo sets between them and would otherwise all
+  // read as copies of one another.
+  makeListing({
+    id: 'yad2-100984',
+    address: 'קרית מוצקין',
+    city: 'קרית מוצקין',
+    price: 1_145_000,
+    rooms: 4,
+    sqm: 98,
+    floor: '3 מתוך 4',
+    elevator: true,
+    parking: 'חניה אחת',
+    balcony: 'מרפסת שמש',
+    houseCommittee: 160,
+    description: 'דירת 4 חדרים ענקית ומוארת, קרובה לפארק ולמרכז המסחרי. מעלית, מחסן וחניה. כניסה גמישה.',
+    publishedAt: '2026-08-10T11:47:00.000Z',
+    link: 'https://www.yad2.co.il/realestate/item/yad2-100984',
+    status: 'normal',
+    coverHash: 'c7c3e1e0f0b09a92',
   }, 0),
   makeListing({
     id: 'yad2-101462',
@@ -74,7 +98,7 @@ export const INITIAL_LISTINGS = [
     description: 'שלושה חדרים וחצי בקרית ביאליק הוותיקה, קרוב למרכז המסחרי ולבתי הספר. הדירה שמורה, מרצפות מקוריות במצב טוב ואפשרות להרחבה בהיתר קיים. ללא מעלית.',
     publishedAt: '2026-08-09T17:09:00.000Z',
     link: 'https://www.yad2.co.il/realestate/item/yad2-101462',
-    status: 'new',
+    status: 'normal',
   }, 1),
   makeListing({
     id: 'yad2-102193',
