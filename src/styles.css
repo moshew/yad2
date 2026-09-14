@@ -9,7 +9,8 @@
   --blue-bg: #eef4fa;
   --blue-border: #8fb3d4;
   --amber-bg: #fff6e8;
-  --sand-bg: #fbf8e4;
+  --sand-bg: #fdfbf1;
+  --sand-bg-strong: #fbf8e4;
   --sand-border: #c0a33f;
   --line: #e2e6ea;
   --muted: #75838e;
@@ -332,10 +333,13 @@ svg {
 
 /* Card | stage | list, laid out left to right. The pane order is forced with an LTR grid so
    the list keeps the start (right) edge in the RTL page and the card hugs the far end. */
+/* The list column pays for the photo it now carries in every row, and again for the size that
+   photo grew to: the pixels come out of the stage, which is the pane with slack, and not out of
+   the card. What the row's three text lines have to work with stays what it was. */
 .workspace {
   direction: ltr;
   display: grid;
-  grid-template-columns: 460px minmax(0, 1fr) 450px;
+  grid-template-columns: 460px minmax(0, 1fr) 492px;
   min-height: 0;
   overflow: hidden;
 }
@@ -500,6 +504,7 @@ svg {
 }
 
 .thumbnail {
+  position: relative;
   height: 66px;
   padding: 2px;
   overflow: hidden;
@@ -508,6 +513,15 @@ svg {
   background: #eef1f3;
   opacity: 0.78;
   transition: 120ms ease;
+}
+
+.thumb-pick {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .thumbnail img {
@@ -524,6 +538,57 @@ svg {
   border-color: var(--link);
   box-shadow: 0 0 0 1px var(--link);
   opacity: 1;
+}
+
+/* Sits over the corner of the photo, and only the pointer or the keyboard brings it out — the
+   pinned photo included. A badge that never leaves says little the row does not already say with
+   the cover it shows, and it costs a corner of every strip; once the pointer does bring it out,
+   the lit state still tells the reader this is the pinned one and a click would drop it. */
+.thumb-cover {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: 4px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  /* Photographed rooms are mostly white walls, so this takes the dark overlay the image counter
+     already uses on the stage rather than a light chip that half the covers would swallow. It is
+     held faint enough to read as glass over the photo, and only firms up under the pointer. */
+  border: 0;
+  border-radius: var(--radius-sm, 2px);
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+  opacity: 0;
+  backdrop-filter: blur(4px);
+  transition: opacity 120ms ease, background 120ms ease;
+}
+
+.thumb-cover svg {
+  width: 12px;
+  height: 12px;
+}
+
+.thumbnail:hover .thumb-cover,
+.thumb-cover:focus-visible {
+  opacity: 1;
+}
+
+.thumb-cover:hover {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.thumb-cover.is-on {
+  background: rgba(26, 79, 122, 0.62);
+}
+
+.thumb-cover.is-on:hover {
+  background: var(--link);
+}
+
+.thumb-cover.is-on svg {
+  fill: rgba(255, 255, 255, 0.3);
 }
 
 .empty-gallery {
@@ -894,7 +959,10 @@ svg {
 
 .listing-row {
   position: relative;
-  padding: 12px 20px 11px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 15px 20px 14px;
   border-bottom: 1px solid var(--line);
   background: #fff;
   transition: background 100ms ease, box-shadow 100ms ease;
@@ -931,6 +999,13 @@ svg {
   box-shadow: inset -3px 0 0 var(--sand-border);
 }
 
+/* The pale sand tells the reader the row is starred; the deeper sand it used to carry now marks
+   the row being pointed at or read, so hover and selection stay legible without dropping the tone. */
+.listing-row.is-starred:hover,
+.listing-row.is-starred.is-selected {
+  background: var(--sand-bg-strong);
+}
+
 .listing-row.status-price {
   background: var(--amber-bg);
   box-shadow: inset -3px 0 0 #ca9a4a;
@@ -955,6 +1030,44 @@ svg {
   pointer-events: auto;
 }
 
+/* Square, and sized to the three text lines beside it: 78px of type plus 8px of air at each end,
+   so the photo starts just above the address and ends just below the facts. Held as a number
+   rather than stretched to the body — a flex item that takes its width from an aspect ratio and
+   its height from the row has nothing definite to start from, and lays out at the photo's own
+   size. Type changes on any of the three lines are what this number has to be checked against.
+   It sits on the tinted edge side, where the eye starts. The corners are rounded well past the
+   app's control radius — this is a picture, and the softer edge reads as one, the same shape
+   yad2 gives the photo above its own rows. */
+.row-thumb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 94px;
+  height: 94px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #eef1f3;
+}
+
+.row-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.row-thumb.is-empty svg {
+  width: 31px;
+  height: 31px;
+  color: #aeb8bf;
+  stroke-width: 1.25;
+}
+
+.row-body {
+  min-width: 0;
+  flex: 1;
+}
+
 .listing-line {
   display: flex;
   align-items: flex-start;
@@ -970,12 +1083,12 @@ svg {
 }
 
 .listing-title-wrap h3 {
-  max-width: 190px;
+  max-width: 165px;
   margin: 0;
   overflow: hidden;
   color: var(--link);
   font-family: var(--font-heading);
-  font-size: 18px;
+  font-size: 19.5px;
   font-weight: 600;
   line-height: 1.25;
   text-overflow: ellipsis;
@@ -994,7 +1107,7 @@ svg {
   border: 1px solid var(--blue-border);
   border-radius: 10px;
   color: var(--link);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 500;
   line-height: 1.2;
 }
@@ -1093,7 +1206,7 @@ svg {
 .row-price {
   color: var(--ink);
   font-family: var(--font-heading);
-  font-size: 17px;
+  font-size: 18.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.25;
@@ -1105,18 +1218,20 @@ svg {
 .old-price {
   margin-top: 1px;
   color: #9a8170;
-  font-size: 10.5px;
+  font-size: 11.5px;
   text-decoration: line-through;
 }
 
+/* The facts sit further from the line above them than that line does from the address: the first
+   two lines name the ad, and the gap is what marks the facts as the separate thing they are. */
 .listing-facts {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin-top: 5px;
+  gap: 5px;
+  margin-top: 9px;
   overflow: hidden;
   color: #3d4d59;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1128,6 +1243,20 @@ svg {
 
 .listing-facts .posted {
   color: var(--muted);
+}
+
+/* Between the address and the facts, and quieter than both: the line answers "what and where",
+   which the reader wants available but is not what they scan the list for. One line always —
+   a long street in a long city clips rather than pushing the facts out of the row. */
+.listing-where {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: #56656f;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .empty-list {
@@ -1162,6 +1291,7 @@ svg {
 }
 
 .statusbar {
+  position: relative;
   z-index: 5;
   display: flex;
   align-items: center;
@@ -1200,6 +1330,58 @@ svg {
 
 .statusbar.has-error .connection-state i { background: #c76c62; }
 .statusbar.has-error .connection-state svg { display: block; }
+
+.statusbar.is-syncing .connection-state { color: #cfe0ee; }
+
+.statusbar.is-syncing .connection-state i {
+  background: #7fb0e0;
+  box-shadow: 0 0 0 2px rgba(127, 176, 224, 0.14);
+  animation: sync-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes sync-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+
+/* A phase whose size is known fills the line; one that has none yet — the browser launch, the
+   first feed page — breathes instead of claiming a share it cannot know. Neither is the proof
+   that the run is alive: that is the phase counter and the clock beside it, which only move
+   when the sync does. */
+.sync-bar {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 2px;
+  background: rgba(127, 176, 224, 0.16);
+}
+
+.sync-bar::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 100%;
+  background: #6f9fd0;
+  opacity: 0.6;
+  animation: sync-breathe 1.6s ease-in-out infinite;
+}
+
+.sync-bar.is-measured::after {
+  width: var(--sync-share, 0%);
+  opacity: 1;
+  animation: none;
+  transition: width 0.4s ease;
+}
+
+@keyframes sync-breathe {
+  0%, 100% { opacity: 0.22; }
+  50% { opacity: 0.7; }
+}
+
+.sync-phase { color: #cfe0ee; }
+.sync-elapsed { color: #7f96a8; }
+.sync-stall { color: #e6c39a; }
 
 .error-detail {
   padding: 0;
@@ -1255,17 +1437,20 @@ svg {
   .topbar-rule.short { display: none; }
   .city-chip { padding-inline: 10px; }
   .price-fields input { width: 76px; }
-  .workspace { grid-template-columns: 425px minmax(0, 1fr) 425px; }
+  .workspace { grid-template-columns: 425px minmax(0, 1fr) 467px; }
   .apt-card { padding-inline: 18px; }
   .apt-title h1 { font-size: 23px; }
   .apt-price-line > strong { font-size: 25px; }
 }
 
 @media (max-width: 1280px) {
-  .workspace { grid-template-columns: 385px minmax(0, 1fr) 400px; }
+  .workspace { grid-template-columns: 385px minmax(0, 1fr) 442px; }
   .apt-card { padding-inline: 16px; }
   .apt-facts { gap: 11px 12px; }
-  .listing-title-wrap h3 { max-width: 165px; }
+  .listing-title-wrap h3 { max-width: 140px; }
+  /* The five facts run edge to edge at this width, so the line gives back half a point rather
+     than losing the publication date off the end of the row. */
+  .listing-facts { font-size: 13px; }
 }
 
 @media (max-height: 760px) {
@@ -1274,7 +1459,8 @@ svg {
   .apt-rule { margin-block: 13px 11px; }
   .thumbnail { height: 58px; }
   .list-pane { grid-template-rows: 47px 40px minmax(0, 1fr); }
-  .listing-row { padding-block: 10px 9px; }
+  .listing-row { padding-block: 12px 11px; }
+  .row-thumb { width: 86px; height: 86px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

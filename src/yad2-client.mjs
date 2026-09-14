@@ -32,6 +32,20 @@ const PRIME_SETTLE_MS = 4000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// A sync runs for minutes and does all of it out of sight: the browser is parked offscreen and
+// the ad pages are read one at a time behind a request gap. Which phase it has reached is
+// reported through here, so the caller can say what is happening instead of leaving the previous
+// run's result on screen with no way to tell a slow sync from a stuck one. Only one sync runs at
+// a time — see `syncActive` in server.mjs — so a single handler covers the whole run.
+let progressHandler = null;
+
+function report(phase, detail) {
+  if (!progressHandler) return;
+  try {
+    progressHandler({ phase, ...detail });
+  } catch { /* progress is a courtesy; a listener that throws must not fail the sync */ }
+}
+
 // An ad's description, date, amenities and cover photo are fixed once it is posted — only the
 // price moves, and that rides along with the feed. They are therefore a property of the ad and
 // not of whoever is looking at it, so they are kept here rather than only in the caller's
@@ -95,9 +109,10 @@ const numberFrom = (value) => {
   return normalized ? Number(normalized) : null;
 };
 
-// The feed hands out the bare image path, which the CDN serves at 640x480. Asking for the
-// 1600px variant made every gallery image ~183KB and the load too slow, so the URLs are kept
-// as they arrive.
+// The feed hands out the bare image path, which the CDN serves at 640x480, and that is what is
+// stored: a size baked in here would be the wrong one on some other screen, and it is the app
+// that knows how large it is drawing the photo. It asks the CDN for the size it needs at render
+// time, from this same path.
 const imageUrls = (value) => {
   const values = Array.isArray(value) ? value : value ? [value] : [];
   return values.filter((item) => typeof item === 'string' && /^https?:\/\//.test(item));
@@ -125,11 +140,20 @@ export function normalizeFeedItem(item) {
   // Agency ads name their office here; private ads carry no customer block at all, which is
   // what marks them as sold directly by the owner.
   const agencyName = item?.customer?.agencyName;
+  // yad2's own label for the kind of property — "דירה", "דירת גן", "בית פרטי/ קוטג'". It rides
+  // along with the feed, and the row's middle line is built from it. The neighborhood is dropped
+  // when the ad had no street to name and the address already fell back to it, so that the line
+  // never says the same place twice.
+  const propertyType = item?.additionalDetails?.property?.text;
   return {
     id: String(token),
     tags,
     adType: typeof item?.adType === 'string' ? item.adType : null,
     agency: typeof agencyName === 'string' && agencyName ? agencyName : null,
+    propertyType: typeof propertyType === 'string' && propertyType ? propertyType : null,
+    neighborhood: typeof neighborhood === 'string' && neighborhood && neighborhood !== address
+      ? neighborhood
+      : null,
     address: String(address),
     city: String(city),
     price,
@@ -142,7 +166,15 @@ export function normalizeFeedItem(item) {
 }
 
 let session = null;
+let opening = null;
 let fallbackProfileDir = null;
+
+// The browser is a window on the user's desktop and can be closed by hand at any moment,
+// including in the middle of a sync. Playwright then answers every later call with one of
+// these, which has to be read as "open a new one" rather than reported as a failed sync: the
+// user closed a window, and nothing about that says the sync cannot go on.
+const CLOSED_BY_HAND = /has been closed|Target closed|Browser closed|Target crashed|Session closed/i;
+const closedByHand = (error) => CLOSED_BY_HAND.test(String(error?.message || error));
 
 // A crashed or force-killed server leaves the browser running and holding the profile lock,
 // which would otherwise make every later sync fail. The leftovers are identifiable by the
@@ -206,19 +238,81 @@ async function launchContext() {
   );
 }
 
-async function openSession() {
-  if (session) return session;
-  const context = await launchContext();
-  const page = context.pages()[0] || await context.newPage();
-  session = { context, page };
-  await primeSession();
-  return session;
+// A per-run profile is disposable; leaving it behind would litter .runtime on every crash.
+// Called on the way into a launch as well as on the way out of one, because a browser closed
+// by hand takes its session away before anything gets the chance to tidy up after it.
+async function clearFallbackProfile() {
+  if (!fallbackProfileDir) return;
+  const dir = fallbackProfileDir;
+  fallbackProfileDir = null;
+  await rm(dir, { recursive: true, force: true }).catch(() => {});
 }
 
-async function primeSession() {
-  const { page } = session;
+// `expected` is what guards the concurrent case: several workers are usually in flight when the
+// window goes away, and a worker still holding the error from the old browser must not tear down
+// the replacement another worker has already opened.
+async function dropSession(expected = session) {
+  if (!session || session !== expected) return;
+  const dead = session;
+  session = null;
+  await dead.context.close().catch(() => {});
+  await clearFallbackProfile();
+}
+
+async function openSession() {
+  if (session && !session.page.isClosed()) return session;
+  // A closed window is noticed by every worker at once, and each of them arrives here. They
+  // wait on one launch rather than opening a browser apiece.
+  if (!opening) {
+    opening = (async () => {
+      report('browser');
+      await dropSession();
+      await clearFallbackProfile();
+      const context = await launchContext();
+      try {
+        const page = context.pages()[0] || await context.newPage();
+        // Being told the moment the window goes matters for the calls that are not themselves
+        // in flight: without this the next one would be handed a context that answers nothing.
+        context.on('close', () => { if (session?.context === context) session = null; });
+        await primeSession(page);
+        session = { context, page };
+        return session;
+      } catch (error) {
+        // Closed while it was still loading yad2, so it never became the session and there is
+        // nothing holding it. Left open it would keep the profile locked against the reopen.
+        await context.close().catch(() => {});
+        throw error;
+      }
+    })().finally(() => { opening = null; });
+  }
+  return opening;
+}
+
+async function primeSession(page) {
+  report('prime');
   await page.goto(PRIME_URL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await sleep(PRIME_SETTLE_MS);
+}
+
+// Every call routed through here is a read, so re-running it against a fresh browser is safe.
+// One reopen per call is enough: a second closure in the same call is a user closing the window
+// repeatedly, and that is worth an error rather than a loop.
+async function onPage(run) {
+  for (let attempt = 0; ; attempt += 1) {
+    let current = null;
+    try {
+      // Opening is inside the retry because the window can just as well be closed during the
+      // priming load, which is the one moment a sync has a browser but no session yet.
+      current = await openSession();
+      return await run(current.page);
+    } catch (error) {
+      if (attempt || !closedByHand(error)) throw error;
+      console.log('[yad2] the sync browser was closed — opening a new one');
+      // Only ever the session this call was using: a failure in opening has already cleaned up
+      // after itself, and dropping "whatever is there" would take a replacement with it.
+      if (current) await dropSession(current);
+    }
+  }
 }
 
 // Pulling many ad pages gets the profile's bot-manager cookies flagged, after which every
@@ -226,27 +320,19 @@ async function primeSession() {
 // and the pages load again, so a flagged run recovers instead of degrading for good.
 async function resetSession() {
   if (!session) return;
+  report('recover');
   await session.context.clearCookies().catch(() => {});
-  await primeSession();
+  await onPage(primeSession);
 }
 
 export async function closeSession() {
-  if (!session) return;
-  const { context } = session;
-  session = null;
-  await context.close().catch(() => {});
-  // A per-run profile is disposable; leaving it behind would litter .runtime on every crash.
-  if (fallbackProfileDir) {
-    await rm(fallbackProfileDir, { recursive: true, force: true }).catch(() => {});
-    fallbackProfileDir = null;
-  }
+  await dropSession();
 }
 
 // The challenge wrapper rejects (rather than resolves) once a request 404s, so a failed
 // call is retried once against a freshly primed page before it is treated as an error.
 async function fetchJson(url) {
-  const { page } = await openSession();
-  const read = () => page.evaluate(async (target) => {
+  const read = () => onPage((page) => page.evaluate(async (target) => {
     try {
       const response = await fetch(target, { headers: { accept: 'application/json' }, credentials: 'include' });
       const text = await response.text();
@@ -258,11 +344,11 @@ async function fetchJson(url) {
     } catch (error) {
       return { status: -1, body: String(error).slice(0, 200) };
     }
-  }, url);
+  }, url));
 
   let result = await read();
   if (result.status === -1) {
-    await primeSession();
+    await onPage(primeSession);
     result = await read();
   }
   if (result.status === -1) {
@@ -364,15 +450,14 @@ function parseItemPage(html) {
 }
 
 async function fetchItemDetails(token) {
-  const { page } = await openSession();
-  const result = await page.evaluate(async (url) => {
+  const result = await onPage((page) => page.evaluate(async (url) => {
     try {
       const response = await fetch(url, { credentials: 'include' });
       return { status: response.status, html: await response.text() };
     } catch {
       return { status: -1, html: '' };
     }
-  }, `${ITEM_URL}/${encodeURIComponent(token)}`);
+  }, `${ITEM_URL}/${encodeURIComponent(token)}`));
   const html = result.html || '';
   const details = detailsFromItem(parseItemPage(html));
   return { status: result.status, details, captcha: !details && /Captcha|SSJSConnectorObj/i.test(html) };
@@ -385,6 +470,7 @@ async function fetchItemDetails(token) {
 async function enrichListings(listings) {
   let cursor = 0;
   let enriched = 0;
+  let processed = 0;
   let consecutiveFailures = 0;
   let throttled = false;
   let recovery = null;
@@ -427,6 +513,10 @@ async function enrichListings(listings) {
         consecutiveFailures += 1;
         if (consecutiveFailures >= MAX_CONSECUTIVE_DETAIL_FAILURES) throttled = true;
       }
+      // Counted as worked through rather than as filled: an ad yad2 refused took the same time
+      // as one it answered, and the reader is watching for movement, not for a success rate.
+      processed += 1;
+      report('details', { done: processed, total: listings.length });
       await sleep(REQUEST_GAP_MS);
     }
   });
@@ -450,8 +540,7 @@ async function fetchCoverHash(url) {
   const response = await fetch(url);
   if (!response.ok) return null;
   const base64 = Buffer.from(await response.arrayBuffer()).toString('base64');
-  const { page } = await openSession();
-  return page.evaluate(async (data) => {
+  return onPage((page) => page.evaluate(async (data) => {
     const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
     // The image is squeezed to 9x8 greys and each pixel compared with the one to its right.
@@ -471,7 +560,7 @@ async function fetchCoverHash(url) {
       for (let x = 0; x < 8; x += 1) bits += grey(x, y) < grey(x + 1, y) ? '1' : '0';
     }
     return bits.match(/.{8}/g).map((byte) => Number.parseInt(byte, 2).toString(16).padStart(2, '0')).join('');
-  }, base64);
+  }, base64));
 }
 
 // Run before the ad pages are read: a hash costs one open CDN request and cannot be refused
@@ -479,6 +568,7 @@ async function fetchCoverHash(url) {
 async function hashCovers(listings) {
   let cursor = 0;
   let hashed = 0;
+  let processed = 0;
   const workers = Array.from({ length: Math.min(COVER_HASH_CONCURRENCY, listings.length) }, async () => {
     while (cursor < listings.length) {
       const listing = listings[cursor];
@@ -491,6 +581,8 @@ async function hashCovers(listings) {
           hashed += 1;
         }
       } catch { /* the ad keeps its record; the next sync hashes it */ }
+      processed += 1;
+      report('covers', { done: processed, total: listings.length });
     }
   });
   await Promise.all(workers);
@@ -519,6 +611,10 @@ async function fetchCity({ cityName, cityId, filters }) {
 
   for (let page = 1; page <= totalPages && page <= MAX_PAGES; page += 1) {
     if (page > 1) await sleep(REQUEST_GAP_MS);
+    // Reported before the page is read rather than after it, so the wait is attributed to the
+    // page it is spent on. How many there are is unknown until the first answer comes back, and
+    // a total of zero is what says so.
+    report('feed', { city: cityName, done: page, total: pagination ? Math.min(totalPages, MAX_PAGES) : 0 });
     const data = await fetchJson(feedUrl({ cityId, filters, page }));
     const pageTotal = Number(data.pagination?.total);
     const pageCount = Number(data.pagination?.totalPages);
@@ -547,7 +643,18 @@ async function fetchCity({ cityName, cityId, filters }) {
   return { listings, total, complete, pagesRead, totalPages, collected: collected.size };
 }
 
-export async function fetchListings(filters, cityCodes, knownIds = [], hashedIds = []) {
+// `onProgress` is handed every phase change of the run — see `report` above. It is optional: the
+// sync itself neither waits on it nor fails over it.
+export async function fetchListings(filters, cityCodes, knownIds = [], hashedIds = [], onProgress = null) {
+  progressHandler = typeof onProgress === 'function' ? onProgress : null;
+  try {
+    return await runSync(filters, cityCodes, knownIds, hashedIds);
+  } finally {
+    progressHandler = null;
+  }
+}
+
+async function runSync(filters, cityCodes, knownIds, hashedIds) {
   const byId = new Map();
   const perCity = [];
   const known = new Set(knownIds.map(String));
@@ -599,6 +706,7 @@ export async function fetchListings(filters, cityCodes, knownIds = [], hashedIds
   let coversHashed = 0;
   if (unhashed.length) {
     console.log(`[yad2] hashing cover photos for ${unhashed.length} listings…`);
+    report('covers', { done: 0, total: unhashed.length });
     coversHashed = await hashCovers(unhashed);
     console.log(`[yad2] cover hashes filled for ${coversHashed}/${unhashed.length}`);
   }
@@ -610,6 +718,7 @@ export async function fetchListings(filters, cityCodes, knownIds = [], hashedIds
   let details = { enriched: 0, throttled: false };
   if (missing.length) {
     console.log(`[yad2] fetching details for ${missing.length} listings without them…`);
+    report('details', { done: 0, total: missing.length });
     details = await enrichListings(missing);
     const rest = missing.length - details.enriched;
     console.log(`[yad2] details filled for ${details.enriched}/${missing.length}${details.throttled ? ' (yad2 kept refusing ad pages)' : ''}${rest > 0 ? `; ${rest} follow on the next sync` : ''}`);

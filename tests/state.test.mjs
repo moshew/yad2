@@ -6,6 +6,7 @@ import {
   coverHashDistance,
   duplicateGroups,
   reconcileListings,
+  setCoverImage,
   toggleStar,
 } from '../src/state.js';
 
@@ -167,6 +168,24 @@ test('a star survives a sync that rewrites the ad', () => {
   );
   assert.equal(listing.starred, true);
   assert.equal(listing.price, 940_000);
+});
+
+test('pinning a cover marks one ad and clearing it hands the choice back', () => {
+  const listings = [base, { ...base, id: '2' }];
+  const pinned = setCoverImage(listings, '1', 'https://img/b.jpg');
+  assert.deepEqual(pinned.map((listing) => listing.coverImage || null), ['https://img/b.jpg', null]);
+  assert.equal(setCoverImage(pinned, '1', null)[0].coverImage, null);
+});
+
+test('a pinned cover survives a sync that resends the photos', () => {
+  const [listing] = reconcileListings(
+    [{ ...base, coverImage: 'https://img/b.jpg' }],
+    [{ ...base, images: ['https://img/a.jpg', 'https://img/b.jpg'] }],
+    [],
+    filters,
+    now,
+  );
+  assert.equal(listing.coverImage, 'https://img/b.jpg');
 });
 
 test('acknowledging a change keeps the star', () => {

@@ -178,6 +178,15 @@ export function toggleStar(listings, id) {
   return listings.map((item) => (item.id === id ? { ...item, starred: !item.starred } : item));
 }
 
+// Which photo represents the ad in the list. yad2 leads with a cover that is often the stairwell
+// or a branded banner, so the reader can pin any photo of the ad instead. Like the star this is a
+// manual mark on the record, and it survives a sync for the same reason: the feed carries no
+// `coverImage`, so the merge in `reconcileListings` writes over everything except it. Passing no
+// source clears the mark and hands the choice back to yad2.
+export function setCoverImage(listings, id, src) {
+  return listings.map((item) => (item.id === id ? { ...item, coverImage: src || null } : item));
+}
+
 export function acknowledgeListing(listings, id) {
   const listing = listings.find((item) => item.id === id);
   if (!listing) return { listings, removedId: null };

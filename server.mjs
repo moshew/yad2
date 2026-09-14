@@ -2,14 +2,17 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { INITIAL_LISTINGS } from './src/data.js';
 import { closeSession, fetchListings, Yad2Error } from './src/yad2-client.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4173);
-const LIVE_MODE = process.argv.includes('--live') || process.env.YAD2_SYNC_MODE === 'live';
 const CITY_CODES = { 'קרית מוצקין': 8200, 'קרית ביאליק': 9500 };
-let liveSyncActive = false;
+let syncActive = false;
+// A sync answers only when the whole run is over, minutes later, so the phase it has reached is
+// held here in the meantime and polled for separately. Without it the status bar has nothing to
+// show but the previous run's result, which by then describes nothing that is happening.
+let syncProgress = null;
+const IDLE_PROGRESS = { active: false };
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -41,66 +44,38 @@ async function readBody(request) {
   return body ? JSON.parse(body) : {};
 }
 
-const demoNewListing = {
-  id: 'yad2-108041',
-  address: 'קדיש לוז 12',
-  city: 'קרית מוצקין',
-  price: 1_185_000,
-  rooms: 4,
-  sqm: 96,
-  floor: '3 מתוך 5',
-  elevator: true,
-  parking: 'חניה אחת',
-  balcony: 'מרפסת שמש',
-  houseCommittee: 185,
-  description: 'דירה נעימה ומוארת, סלון רחב ומרפסת לכיוון מערב. בניין מסודר עם מעלית וחניה רשומה.',
-  images: INITIAL_LISTINGS[0].images.slice().reverse(),
-  publishedAt: '2026-08-13T08:40:00.000Z',
-  link: 'https://www.yad2.co.il/realestate/item/yad2-108041',
-};
-
-const syncShape = (listing) => {
-  const {
-    status, firstSeenAt, lastUpdatedAt, lastSeenAt, priceHistory,
-    priceChangePending, previousPrice, goneAt, ...remote
-  } = listing;
-  return remote;
-};
-
-function demoListings(cycle, filters) {
-  const active = INITIAL_LISTINGS.filter((item) => item.status !== 'gone').map(syncShape);
-  const phase = ((Number(cycle) || 1) - 1) % 3;
-  let listings = [...active];
-
-  if (phase === 0) {
-    listings = listings.map((item) => item.id === 'yad2-103655' ? { ...item, price: 1_060_000 } : item);
-    listings.push(demoNewListing);
-  }
-  if (phase === 1) {
-    listings = listings
-      .filter((item) => item.id !== 'yad2-101462')
-      .map((item) => item.id === 'yad2-103655' ? { ...item, price: 1_060_000 } : item);
-    listings.push(demoNewListing, syncShape(INITIAL_LISTINGS.find((item) => item.id === 'yad2-102193')));
-  }
-  if (phase === 2) {
-    listings = listings.filter((item) => item.id !== 'yad2-105117');
-    listings.push(demoNewListing, syncShape(INITIAL_LISTINGS.find((item) => item.id === 'yad2-102193')));
-  }
-
-  return listings.filter((item) =>
-    filters.cities.includes(item.city)
-    && item.price >= filters.minPrice
-    && item.price <= filters.maxPrice
-    && item.rooms >= filters.minRooms);
+function trackProgress(event) {
+  const now = new Date().toISOString();
+  const next = {
+    phase: String(event.phase || ''),
+    city: event.city ? String(event.city) : null,
+    done: Number(event.done) || 0,
+    total: Number(event.total) || 0,
+  };
+  // `changedAt` moves only when the run itself moved. That is what lets the app tell a phase that
+  // is merely slow — a page load, the pause after a captcha — from one that stopped answering.
+  const moved = !syncProgress || Object.keys(next).some((key) => next[key] !== syncProgress[key]);
+  syncProgress = {
+    active: true,
+    ...next,
+    startedAt: syncProgress?.startedAt || now,
+    changedAt: moved ? now : syncProgress.changedAt,
+  };
 }
 
-async function liveListings(filters, knownIds, hashedIds) {
-  if (liveSyncActive) throw new Yad2Error('סנכרון אחר עדיין מתבצע', 'sync_in_progress', 409);
-  liveSyncActive = true;
+async function syncListings(filters, knownIds, hashedIds) {
+  if (syncActive) throw new Yad2Error('סנכרון אחר עדיין מתבצע', 'sync_in_progress', 409);
+  syncActive = true;
+  syncProgress = null;
+  // Marked active before anything has been reported, so a poll landing in that gap is answered
+  // with "running, no phase yet" rather than with "no sync at all". No phase is named until the
+  // run names one — the app shows the clock alone until then.
+  trackProgress({ phase: '' });
   try {
-    return await fetchListings(filters, CITY_CODES, knownIds, hashedIds);
+    return await fetchListings(filters, CITY_CODES, knownIds, hashedIds, trackProgress);
   } finally {
-    liveSyncActive = false;
+    syncActive = false;
+    syncProgress = null;
   }
 }
 
@@ -129,11 +104,8 @@ async function handleSync(request, response) {
     };
     const knownIds = Array.isArray(body.knownIds) ? body.knownIds.slice(0, 5000).map(String) : [];
     const hashedIds = Array.isArray(body.hashedIds) ? body.hashedIds.slice(0, 5000).map(String) : [];
-    const syncResult = LIVE_MODE
-      ? await liveListings(filters, knownIds, hashedIds)
-      : { listings: demoListings(body.demoCycle, filters), complete: true, total: 0 };
+    const syncResult = await syncListings(filters, knownIds, hashedIds);
     json(response, 200, {
-      source: LIVE_MODE ? 'live' : 'demo',
       syncedAt: new Date().toISOString(),
       listings: syncResult.listings,
       complete: syncResult.complete,
@@ -182,6 +154,10 @@ const server = createServer(async (request, response) => {
     await handleSync(request, response);
     return;
   }
+  if (request.method === 'GET' && url.pathname === '/api/sync/progress') {
+    json(response, 200, syncProgress || IDLE_PROGRESS);
+    return;
+  }
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405, { Allow: 'GET, HEAD, POST' });
     response.end();
@@ -191,8 +167,7 @@ const server = createServer(async (request, response) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  const mode = LIVE_MODE ? 'live yad2' : 'demo';
-  console.log(`yad2 watchlist running at http://127.0.0.1:${PORT} (${mode} mode)`);
+  console.log(`yad2 watchlist running at http://127.0.0.1:${PORT}`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

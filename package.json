@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "start:live": "node server.mjs --live",
     "test": "node --test",
     "test:ui": "node tests/ui-smoke.mjs",
     "check": "node --check server.mjs && node --check src/app.js && node --test"
